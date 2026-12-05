@@ -1,7 +1,7 @@
 import { fetchFromAPI } from "@/lib/api-client";
-import { PackageItem, CreatePackageDTO, UpdatePackageStatusDTO, PackageStatus } from "@/types/package";
+import { PackageItem, CreatePackageDTO, UpdatePackageStatusDTO } from "@/types/package";
 
-let MOCK_PACKAGES: PackageItem[] = [
+const MOCK_PACKAGES: PackageItem[] = [
   {
     id: "mock-1",
     trackingCode: "SW-9843-XY",
@@ -125,6 +125,12 @@ export const packageService = {
     });
   },
 
+  createFromOrder: (orderId: string, weightKg: number) =>
+    fetchFromAPI<PackageItem>(`/api/v1/packages/from-order/${encodeURIComponent(orderId)}`, {
+      method: "POST",
+      body: JSON.stringify({ weightKg }),
+    }),
+
   getById: async (id: string): Promise<PackageItem> => {
     try {
       return await fetchFromAPI<PackageItem>(`/api/v1/packages/${id}`, {
@@ -169,7 +175,7 @@ export const packageService = {
       return await fetchFromAPI<PackageItem>(`/api/v1/packages/track/${code}`, {
         method: "GET",
       });
-    } catch (error) {
+    } catch {
       const pkg = MOCK_PACKAGES.find((p) => p.trackingCode.toUpperCase() === code.toUpperCase());
       if (pkg) return pkg;
       throw new Error(`Guía ${code} no encontrada.`);
