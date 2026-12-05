@@ -20,6 +20,8 @@ export interface PackageItem {
   weightKg: number;
   status: PackageStatus;
   description?: string;
+  orderId?: string | null;
+  orderNumber?: string | null;
   createdAt: string;
   updatedAt: string;
 }

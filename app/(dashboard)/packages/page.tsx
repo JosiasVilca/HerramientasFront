@@ -40,20 +40,26 @@ import {
   MoreVertical,
   Calendar,
   MapPin,
-  Truck,
   Edit2,
-  Trash2,
   RefreshCw,
   Loader2,
 } from "lucide-react";
 import { packageService } from "@/services/package.service";
 import { PackageItem, PackageStatus } from "@/types/package";
+import { orderService } from "@/services/order.service";
+import type { OrderForShipment } from "@/types/order";
+import { useAuth } from "@/context/auth-context";
 import CreatePackageDialog from "@/components/packages/create-package-dialog";
 import ScannerModal from "@/components/packages/scanner-modal";
 
 export default function PackagesPage() {
+  const { user } = useAuth();
   const [packages, setPackages] = useState<PackageItem[]>([]);
+  const [orders, setOrders] = useState<OrderForShipment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [orderActionError, setOrderActionError] = useState("");
+  const [orderActionId, setOrderActionId] = useState<string | null>(null);
+  const [packageWeights, setPackageWeights] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
@@ -71,12 +77,18 @@ export default function PackagesPage() {
     try {
       const data = await packageService.getAll(searchQuery, statusFilter);
       setPackages(data);
+      if (user?.role === "ADMIN") {
+        setOrders(await orderService.listForShipment());
+      } else {
+        setOrders([]);
+      }
     } catch (err) {
-      console.error("Failed to load packages:", err);
+      console.error("No se pudieron cargar paquetes o pedidos pendientes:", err);
+      setOrderActionError(err instanceof Error ? err.message : "No se pudieron cargar los pedidos pendientes.");
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, user]);
 
   useEffect(() => {
     // Diferido con microtask: evita el setState síncrono dentro del efecto
@@ -151,6 +163,44 @@ export default function PackagesPage() {
 
     if (matchesStatus && matchesSearch) {
       setPackages((current) => [newPackage, ...current.filter((item) => item.id !== newPackage.id)]);
+    }
+  };
+
+  const handleConfirmPayment = async (order: OrderForShipment) => {
+    if (!window.confirm(`¿Confirmas que recibiste el pago del pedido ${order.orderNumber}?`)) return;
+    setOrderActionError("");
+    setOrderActionId(order.id);
+    try {
+      await orderService.confirmManualPayment(order.id);
+      await loadPackages();
+    } catch (err) {
+      setOrderActionError(err instanceof Error ? err.message : "No se pudo confirmar el pago.");
+    } finally {
+      setOrderActionId(null);
+    }
+  };
+
+  const handleCreatePackageFromOrder = async (order: OrderForShipment) => {
+    const weightKg = Number(packageWeights[order.id]);
+    if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 9999.99) {
+      setOrderActionError("Ingresa un peso válido mayor que 0 kg.");
+      return;
+    }
+    setOrderActionError("");
+    setOrderActionId(order.id);
+    try {
+      const newPackage = await packageService.createFromOrder(order.id, weightKg);
+      handlePackageCreated(newPackage);
+      setOrders((current) => current.filter((item) => item.id !== order.id));
+      setPackageWeights((current) => {
+        const next = { ...current };
+        delete next[order.id];
+        return next;
+      });
+    } catch (err) {
+      setOrderActionError(err instanceof Error ? err.message : "No se pudo generar la guía.");
+    } finally {
+      setOrderActionId(null);
     }
   };
 
@@ -232,6 +282,64 @@ export default function PackagesPage() {
 
       </div>
 
+      {user?.role === "ADMIN" && (
+        <Card className="border-slate-800 bg-slate-900/60 backdrop-blur-md shadow-2xs">
+          <CardHeader>
+            <CardTitle className="text-sm font-bold uppercase tracking-wider text-slate-300">
+              Pedidos pendientes de envío
+            </CardTitle>
+            <p className="text-xs text-slate-400">
+              Confirma manualmente el pago. Después ingresa el peso real para generar la guía.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {orderActionError && <p role="alert" className="text-sm text-rose-400">{orderActionError}</p>}
+            {orders.length === 0 ? (
+              <p className="text-sm text-slate-400">No hay pedidos pendientes de asociar a un envío.</p>
+            ) : orders.map((order) => {
+              const busy = orderActionId === order.id;
+              return (
+                <div key={order.id} className="grid gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                  <div className="space-y-1 text-sm">
+                    <p className="font-semibold text-white">
+                      {order.orderNumber} · {order.customerFullName} · S/ {order.total.toFixed(2)}
+                    </p>
+                    <p className="text-slate-400">{order.customerPhone} · {order.shippingCity}</p>
+                    <p className="text-slate-400">{order.shippingAddress}</p>
+                    <Badge variant="outline" className={order.paymentStatus === "PAID"
+                      ? "border-emerald-500/30 text-emerald-400"
+                      : "border-amber-500/30 text-amber-400"}>
+                      {order.paymentStatus === "PAID" ? "Pago confirmado" : "Pago pendiente"}
+                    </Badge>
+                  </div>
+                  {order.paymentStatus === "PAID" ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="text-xs text-slate-300">
+                        Peso (kg)
+                        <Input type="number" min="0.01" max="9999.99" step="0.01" required
+                          value={packageWeights[order.id] ?? ""}
+                          onChange={(event) => setPackageWeights((current) => ({
+                            ...current,
+                            [order.id]: event.target.value,
+                          }))}
+                          className="mt-1 w-28 border-slate-700 bg-slate-950 text-white" />
+                      </label>
+                      <Button disabled={busy} onClick={() => handleCreatePackageFromOrder(order)}>
+                        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Generar guía"}
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button disabled={busy} variant="outline" onClick={() => handleConfirmPayment(order)}>
+                      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirmar pago recibido"}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       {/* FILTER & CONTROL BAR CARD */}
       <Card className="border-slate-800 bg-slate-900/60 backdrop-blur-md shadow-2xs">
         <CardContent className="p-4 flex flex-col md:flex-row gap-3">
@@ -286,6 +394,7 @@ export default function PackagesPage() {
             <TableHeader className="bg-slate-950/80 border-b border-slate-800">
               <TableRow className="border-slate-800 hover:bg-transparent">
                 <TableHead className="font-bold text-xs text-slate-400 uppercase">Código de Guía</TableHead>
+                <TableHead className="font-bold text-xs text-slate-400 uppercase">Pedido</TableHead>
                 <TableHead className="font-bold text-xs text-slate-400 uppercase">Remitente</TableHead>
                 <TableHead className="font-bold text-xs text-slate-400 uppercase">Destinatario</TableHead>
                 <TableHead className="font-bold text-xs text-slate-400 uppercase">Destino</TableHead>
@@ -298,7 +407,7 @@ export default function PackagesPage() {
             <TableBody>
               {loading ? (
                 <TableRow className="border-slate-800 hover:bg-transparent">
-                  <TableCell colSpan={8} className="h-32 text-center text-slate-400">
+                  <TableCell colSpan={9} className="h-32 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Loader2 className="w-6 h-6 text-purple-400 animate-spin" />
                       <span className="text-xs font-semibold">Cargando lista de paquetes...</span>
@@ -307,7 +416,7 @@ export default function PackagesPage() {
                 </TableRow>
               ) : packages.length === 0 ? (
                 <TableRow className="border-slate-800 hover:bg-transparent">
-                  <TableCell colSpan={8} className="h-32 text-center text-slate-400 font-medium text-xs">
+                  <TableCell colSpan={9} className="h-32 text-center text-slate-400 font-medium text-xs">
                     Ningún paquete coincide con la búsqueda o filtros.
                   </TableCell>
                 </TableRow>
@@ -315,6 +424,7 @@ export default function PackagesPage() {
                 packages.map((pkg) => (
                   <TableRow key={pkg.id} className="border-slate-800/60 hover:bg-slate-800/40 transition-colors">
                     <TableCell className="font-mono font-bold text-xs text-purple-400">{pkg.trackingCode}</TableCell>
+                    <TableCell className="font-mono text-xs text-slate-300">{pkg.orderNumber ?? "—"}</TableCell>
                     <TableCell className="font-semibold text-xs text-slate-200">{pkg.senderName}</TableCell>
                     <TableCell className="font-semibold text-xs text-slate-200">{pkg.receiverName}</TableCell>
                     <TableCell className="text-xs text-slate-400">
