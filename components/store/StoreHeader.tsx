@@ -1,7 +1,7 @@
 // components/store/StoreHeader.tsx
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -13,18 +13,9 @@ import {
   FiChevronDown,
 } from "react-icons/fi";
 
+import CategoryNav from "./CategoryNav";
+import { EMPTY_CART, readCart, subscribeToCart } from "@/lib/cart";
 import { useAuth } from "@/context/auth-context";
-
-const categorias = [
-  { label: "Periféricos", value: "periféricos" },
-  { label: "Notebooks", value: "notebooks" },
-  { label: "Mouse", value: "mouse" },
-  { label: "Audífonos", value: "audífonos" },
-  { label: "Monitores", value: "monitores" },
-  { label: "Micrófonos", value: "micrófonos" },
-  { label: "Sillas Gamer", value: "sillas-gamer" },
-  { label: "Accesorios", value: "accesorios" },
-];
 
 export default function StoreHeader() {
   const router = useRouter();
@@ -32,28 +23,8 @@ export default function StoreHeader() {
   const [searchTerm, setSearchTerm] = useState("");
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [cartCount, setCartCount] = useState<number>(0);
-
-  // Sincroniza el contador del carrito con el localStorage y con el evento que
-  // disparan las tarjetas de producto al agregar o quitar unidades.
-  useEffect(() => {
-    const updateCartCount = () => {
-      try {
-        const items = JSON.parse(localStorage.getItem("carrito_compras") || "[]");
-        const total = items.reduce(
-          (acc: number, item: { cantidad?: number }) => acc + (item.cantidad || 1),
-          0,
-        );
-        setCartCount(total);
-      } catch {
-        setCartCount(0);
-      }
-    };
-
-    updateCartCount();
-    window.addEventListener("cartUpdated", updateCartCount);
-    return () => window.removeEventListener("cartUpdated", updateCartCount);
-  }, []);
+  const cart = useSyncExternalStore(subscribeToCart, readCart, () => EMPTY_CART);
+  const cartCount = cart.reduce((sum, item) => sum + item.cantidad, 0);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,36 +208,7 @@ export default function StoreHeader() {
         </div>
       </div>
 
-      {/* Menú de categorías */}
-      <nav aria-label="Categorías" className="bg-muted/60">
-        <div className="mx-auto max-w-[1400px] px-5 lg:px-8">
-          <ul className="flex flex-wrap items-center justify-center gap-1 py-1.5">
-            {categorias.map((cat) => {
-              const soloEscritorio = ["Notebooks", "Monitores", "Micrófonos", "Sillas Gamer", "Accesorios"].includes(
-                cat.label,
-              );
-              return (
-                <li key={cat.value} className={soloEscritorio ? "hidden md:block" : ""}>
-                  <Link
-                    href={`/productos?categoria=${encodeURIComponent(cat.value)}`}
-                    className="block whitespace-nowrap rounded-md px-3 py-2 text-base font-medium text-foreground/80 transition-colors hover:bg-card hover:text-primary"
-                  >
-                    {cat.label}
-                  </Link>
-                </li>
-              );
-            })}
-            <li>
-              <Link
-                href="/productos?categoria=ofertas"
-                className="ml-1 block whitespace-nowrap rounded-md bg-secondary px-4 py-2 text-base font-semibold text-secondary-foreground transition-colors hover:bg-secondary/90"
-              >
-                Ofertas
-              </Link>
-            </li>
-          </ul>
-        </div>
-      </nav>
+      <CategoryNav />
     </header>
   );
 }

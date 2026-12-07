@@ -1,9 +1,8 @@
 // components/store/ProductInfo.tsx
 "use client";
 
+import { addCatalogProduct } from "@/lib/cart-catalog";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-
 import {
   FiCheck,
   FiShoppingCart,
@@ -16,7 +15,6 @@ import {
   FiMessageCircle,
 } from "react-icons/fi";
 import { Product } from "@/data/products";
-import { addToCart } from "@/lib/cart";
 
 interface ProductInfoProps {
   product: Product;
@@ -25,45 +23,28 @@ interface ProductInfoProps {
 export default function ProductInfo({ product }: ProductInfoProps) {
   const [quantity, setQuantity] = useState(1);
   const [isAdded, setIsAdded] = useState(false);
-  const router = useRouter();
-
+  const [adding, setAdding] = useState(false);
+  const [cartError, setCartError] = useState("");
 
   const hasPrice = product.price > 0;
   const available = product.stock > 0;
   const maxQuantity = Math.max(1, Math.min(product.stock, 10));
 
-  const whatsappHref = `https://wa.me/51987654321?text=${encodeURIComponent(
+  const whatsappHref = `https://wa.me/51969088192?text=${encodeURIComponent(
     `Hola, quiero consultar por ${product.name} (SKU ${product.sku}).`,
   )}`;
 
-const agregarAlCarrito = (irAlCheckout = false) => {
-  if (!hasPrice || !available) return;
-
-  try {
-    addToCart(
-      {
-        id: product.id,
-        nombre: product.name,
-        slug: product.slug,
-        especificacion: product.sku,
-        precio: product.price,
-        imagen: product.image,
-      },
-      quantity,
-    );
-
-    if (irAlCheckout) {
-      router.push("/checkout");
-      return;
-    }
-
-    setIsAdded(true);
-    setTimeout(() => setIsAdded(false), 1600);
-  } catch (error) {
-    console.error("Error al agregar al carrito:", error);
-  }
-};
-
+  const agregarAlCarrito = async () => {
+    if (!hasPrice || !available || adding) return;
+    setAdding(true); setCartError("");
+    try {
+      await addCatalogProduct(product, quantity);
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 1600);
+    } catch (error) {
+      setCartError(error instanceof Error ? error.message : "No se pudo agregar el producto.");
+    } finally { setAdding(false); }
+  };
 
   const categoryLabel = product.category
     .replace(/-/g, " ")
@@ -177,9 +158,6 @@ const agregarAlCarrito = (irAlCheckout = false) => {
                 <FiPlus className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <span className="text-base text-muted-foreground">
-              Máximo {maxQuantity} por compra
-            </span>
           </div>
         </div>
       )}
@@ -187,12 +165,12 @@ const agregarAlCarrito = (irAlCheckout = false) => {
       <div className="mt-6 space-y-3">
         {hasPrice ? (
           <button
-            onClick={() => agregarAlCarrito()}
-            disabled={!available}
-            className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold transition-[transform,box-shadow,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+            onClick={agregarAlCarrito}
+            disabled={!available || adding}
+            className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold transition-[transform,box-shadow,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-600/60 focus-visible:ring-offset-2 ${
               isAdded
                 ? "bg-foreground text-background"
-                : "btn-brand disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-60 disabled:shadow-none disabled:hover:opacity-60"
+                : "bg-gradient-to-r from-purple-600 to-cyan-400 text-white hover:opacity-90 hover:shadow-lg active:scale-[0.98] disabled:bg-none disabled:bg-muted disabled:text-muted-foreground disabled:opacity-60 disabled:shadow-none disabled:hover:opacity-60"
             }`}
           >
             {isAdded ? (
@@ -203,7 +181,7 @@ const agregarAlCarrito = (irAlCheckout = false) => {
             ) : (
               <>
                 <FiShoppingCart className="h-4 w-4" aria-hidden="true" />
-                {available ? "Añadir al carrito" : "Sin stock"}
+                {adding ? "Consultando stock..." : available ? "Añadir al carrito" : "Sin stock"}
               </>
             )}
           </button>
@@ -212,23 +190,12 @@ const agregarAlCarrito = (irAlCheckout = false) => {
             href={whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary text-base font-semibold text-primary-foreground trasition-[transform,box-shadow,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2"
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-purple-600 to-cyan-400 text-base font-semibold text-white transition-[transform,box-shadow,opacity] duration-200 hover:opacity-90 hover:shadow-lg active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-600/60 focus-visible:ring-offset-2"
           >
             <FiMessageCircle className="h-4 w-4" aria-hidden="true" />
             Consultar por WhatsApp
           </a>
         )}
-
-        {hasPrice && available && (
-  <button
-    onClick={() => agregarAlCarrito(true)}
-    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-secondary text-base font-semibold btn-brand transition-opacity hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/60 focus-visible:ring-offset-2"
-  >
-    <FiCreditCard className="h-4 w-4" aria-hidden="true" />
-    Comprar ahora
-  </button>
-)}
-
 
         {hasPrice && (
           <a
@@ -242,6 +209,8 @@ const agregarAlCarrito = (irAlCheckout = false) => {
           </a>
         )}
       </div>
+
+      {cartError && <p role="alert" className="mt-3 text-sm text-destructive">{cartError}</p>}
 
       <ul className="mt-8 space-y-3 text-base text-foreground/80">
         <li className="flex items-start gap-3">

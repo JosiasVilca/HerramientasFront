@@ -1,12 +1,12 @@
 // components/store/ProductCard.tsx
 "use client";
 
+import { addCatalogProduct } from "@/lib/cart-catalog";
 import { useState } from "react";
 import Link from "next/link";
 import { productPath } from "@/lib/catalog";
 import { FiHeart, FiShoppingCart, FiCheck, FiArrowRight } from "react-icons/fi";
 import { Product } from "@/data/products";
-import { addToCart } from "@/lib/cart";
 
 interface ProductCardProps {
   product: Product;
@@ -27,7 +27,10 @@ const getInitialFavorite = (productId: string): boolean => {
 export default function ProductCard({ product }: ProductCardProps) {
   const [isFavorite, setIsFavorite] = useState(() => getInitialFavorite(product.id));
   const [isAdded, setIsAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [cartError, setCartError] = useState("");
   const [heartAnimated, setHeartAnimated] = useState(false);
+  const [loadedHoverImage, setLoadedHoverImage] = useState<string | null>(null);
 
   const toggleFavorite = () => {
     setHeartAnimated(true);
@@ -53,26 +56,20 @@ export default function ProductCard({ product }: ProductCardProps) {
     }
   };
 
-const handleAddToCart = () => {
-  setIsAdded(true);
-  setTimeout(() => setIsAdded(false), 1600);
-
-  try {
-    addToCart({
-      id: product.id,
-      nombre: product.name,
-      slug: product.slug,
-      especificacion: product.sku,
-      precio: product.price,
-      imagen: product.image,
-    });
-  } catch (e) {
-    console.error("Error al agregar al carrito:", e);
-  }
-};
-
+  const handleAddToCart = async () => {
+    if (adding) return;
+    setAdding(true); setCartError("");
+    try {
+      await addCatalogProduct(product);
+      setIsAdded(true);
+      setTimeout(() => setIsAdded(false), 1600);
+    } catch (error) {
+      setCartError(error instanceof Error ? error.message : "No se pudo agregar el producto.");
+    } finally { setAdding(false); }
+  };
 
   const hasDiscount = product.oldPrice > product.price;
+  const canShowHoverImage = Boolean(product.imageHover && product.imageHover !== product.image && loadedHoverImage === product.imageHover);
 
   return (
     <article className="group flex flex-col">
@@ -85,15 +82,17 @@ const handleAddToCart = () => {
           <img
             src={product.image}
             alt={product.name}
-            className="absolute inset-0 h-full w-full object-contain p-6 mix-blend-multiply transition-opacity duration-300 group-hover:opacity-0"
+            className={`absolute inset-0 h-full w-full object-contain p-6 mix-blend-multiply transition-opacity duration-300 ${canShowHoverImage ? "group-hover:opacity-0" : ""}`}
             loading="lazy"
           />
           {product.imageHover && product.imageHover !== product.image && (
             <img
               src={product.imageHover}
+              onLoad={() => setLoadedHoverImage(product.imageHover ?? null)}
+              onError={() => setLoadedHoverImage(null)}
               alt=""
               aria-hidden="true"
-              className="absolute inset-0 h-full w-full object-contain p-6 opacity-0 mix-blend-multiply transition-opacity duration-300 group-hover:opacity-100"
+              className={`absolute inset-0 h-full w-full object-contain p-6 opacity-0 mix-blend-multiply transition-opacity duration-300 ${canShowHoverImage ? "group-hover:opacity-100" : ""}`}
               loading="lazy"
             />
           )}
@@ -144,10 +143,11 @@ const handleAddToCart = () => {
         {product.price > 0 ? (
           <button
             onClick={handleAddToCart}
-            className={`mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold transition-[transform,box-shadow,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 btn-brand focus-visible:ring-offset-2 ${
+            disabled={adding || product.stock <= 0}
+            className={`mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold transition-[transform,box-shadow,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-600/60 focus-visible:ring-offset-2 ${
               isAdded
                 ? "bg-foreground text-background"
-                : "btn-brand"
+                : "bg-gradient-to-r from-purple-600 to-cyan-400 text-white hover:opacity-90 hover:shadow-lg active:scale-[0.98]"
             }`}
           >
             {isAdded ? (
@@ -158,7 +158,7 @@ const handleAddToCart = () => {
             ) : (
               <>
                 <FiShoppingCart className="h-4 w-4" aria-hidden="true" />
-                Agregar
+                {adding ? "Consultando..." : product.stock <= 0 ? "Sin stock" : "Agregar"}
               </>
             )}
           </button>
@@ -171,6 +171,7 @@ const handleAddToCart = () => {
             <FiArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         )}
+        {cartError && <p role="alert" className="mt-2 text-sm text-destructive">{cartError}</p>}
       </div>
     </article>
   );
